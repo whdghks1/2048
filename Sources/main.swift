@@ -113,6 +113,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let tile = label("", size: 13, bold: false)
             tile.alignment = .center
             tile.maximumNumberOfLines = 1
+            tile.lineBreakMode = .byClipping
             let box = NSView()
             box.wantsLayer = true
             box.layer?.cornerRadius = 1
@@ -265,6 +266,17 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         defaults.set(best, forKey: "best")
     }
 
+    // Fit the complete decimal value, allowing for NSTextField's horizontal padding.
+    // Measure the actual glyphs instead of abbreviating or truncating large tiles.
+    private func fittedTileFont(for text: String, width: CGFloat) -> NSFont {
+        let available = max(1, width - 6)
+        let base = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        let measured = (text as NSString).size(withAttributes: [.font: base]).width
+        guard measured > available else { return base }
+        let fittedSize = max(1, floor(13 * available / measured * 2) / 2)
+        return .monospacedDigitSystemFont(ofSize: fittedSize, weight: .medium)
+    }
+
     private func render() {
         let suffix = game.isOver ? " · END" : game.reached2048 ? " · ✓" : ""
         scoreLabel.stringValue = "\(game.score)\(suffix)"
@@ -278,9 +290,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
             tile.superview?.layer?.backgroundColor = gray(shade).cgColor
             tile.stringValue = value == 0 ? "" : String(value)
             tile.textColor = gray(0.68)
-            tile.font = .monospacedDigitSystemFont(
-                ofSize: value >= 10000 ? 8 : value >= 1000 ? 10 : 13,
-                weight: .medium)
+            tile.font = fittedTileFont(for: tile.stringValue, width: tile.bounds.width)
             tile.setAccessibilityLabel(value == 0 ? "빈 칸" : "\(value)")
         }
     }
