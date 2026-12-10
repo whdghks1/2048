@@ -5,7 +5,22 @@ final class GameWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     var onMove: ((Direction) -> Void)?
+    var onHide: (() -> Void)?
+    var onReset: (() -> Void)?
+
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown {
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if event.keyCode == UInt16(kVK_Escape) && modifiers.isEmpty {
+                if !event.isARepeat { onHide?() }
+                return
+            }
+            // Physical R key: works even when Option changes the generated character.
+            if event.keyCode == UInt16(kVK_ANSI_R) && modifiers == .option {
+                if !event.isARepeat { onReset?() }
+                return
+            }
+        }
         if event.type == .keyDown &&
             event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             let direction: Direction?
@@ -69,7 +84,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         showWindow()
         if !hotKeyOK {
             let alert = NSAlert()
-            alert.messageText = "⌘ + 2 단축키를 등록하지 못했습니다."
+            alert.messageText = "⌥ + 2 단축키를 등록하지 못했습니다."
             alert.informativeText = "다른 앱이 해당 단축키를 사용 중일 수 있습니다. 메뉴 막대의 2048 메뉴에서 창을 표시하거나 숨길 수 있습니다."
             alert.runModal()
         }
@@ -106,6 +121,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.level = floating ? .floating : .normal
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.onMove = { [weak self] in self?.move($0) }
+        window.onHide = { [weak self] in self?.hideWindow() }
+        window.onReset = { [weak self] in self?.resetGame() }
         window.center()
         // Use a new autosave key so the old large window cannot be restored.
         window.setFrameAutosaveName("2048-mini-window-v2")
@@ -195,7 +212,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }, 1, &eventType, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
         guard install == noErr else { return false }
         let identifier = EventHotKeyID(signature: OSType(0x32303438), id: 1)
-        let registered = RegisterEventHotKey(UInt32(kVK_ANSI_2), UInt32(cmdKey), identifier,
+        let registered = RegisterEventHotKey(UInt32(kVK_ANSI_2), UInt32(optionKey), identifier,
                                              GetApplicationEventTarget(), 0, &hotKey)
         if registered != noErr {
             if let handler = eventHandler { RemoveEventHandler(handler) }
@@ -260,6 +277,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
             alert.addButton(withTitle: "취소")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
+        resetGame()
+    }
+
+    private func resetGame() {
+        best = max(best, game.score)
         bestTile = max(bestTile, game.maxTile)
         game = Game.fresh()
         bestTile = max(bestTile, game.maxTile)
