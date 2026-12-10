@@ -25,3 +25,14 @@ check(g.shifted(.left).reached2048, "win")
 check(Game.fresh().cells.filter { $0 != 0 }.count == 2, "initial tiles")
 let data = try JSONEncoder().encode(g)
 check(try! JSONDecoder().decode(Game.self, from: data) == g, "save roundtrip")
+
+g = Game()
+g.cells = [2, 2, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+g = g.shifted(.left)
+check(g.maxTile == 8 && g.score == 12, "largest tile differs from cumulative score")
+g = g.shifted(.right)
+check(g.maxTile == 8, "largest tile unchanged by slide")
+g = Game(); g.cells[0] = 256; g.cells[1] = 256
+check(g.shifted(.left).maxTile == 512, "largest tile after merge")
+let restored = try JSONDecoder().decode(Game.self, from: JSONEncoder().encode(g))
+check(restored.maxTile == 256, "largest tile restored from saved board")

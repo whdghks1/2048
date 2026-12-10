@@ -5,7 +5,8 @@ enum Direction: CaseIterable { case left, right, up, down }
 struct Game: Codable, Equatable {
     var cells = Array(repeating: 0, count: 16)
     var score = 0
-    var reached2048: Bool { cells.contains { $0 >= 2048 } }
+    var maxTile: Int { cells.max() ?? 0 }
+    var reached2048: Bool { maxTile >= 2048 }
     var isOver: Bool { !Direction.allCases.contains { shifted($0).cells != cells } }
     var isValid: Bool {
         cells.count == 16 && score >= 0 && cells.allSatisfy { $0 == 0 || ($0 >= 2 && ($0 & ($0 - 1)) == 0) }

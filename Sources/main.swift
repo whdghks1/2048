@@ -36,10 +36,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let defaults = UserDefaults.standard
     private var game = Game.fresh()
     private var best = 0
+    private var bestTile = 0
     private var window: GameWindow!
     private var tiles: [NSTextField] = []
     private var scoreLabel: NSTextField!
     private var bestItem: NSMenuItem!
+    private var currentTileItem: NSMenuItem!
+    private var bestTileItem: NSMenuItem!
     private var opacityItem: NSMenuItem!
     private var opacityOptions: [NSMenuItem] = []
     private var opacity: Double = 0.55
@@ -56,6 +59,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
            let saved = try? JSONDecoder().decode(Game.self, from: data),
            saved.isValid { game = saved }
         best = max(defaults.integer(forKey: "best"), game.score)
+        bestTile = max(defaults.integer(forKey: "bestTile"), game.maxTile)
+        save()
         floating = defaults.object(forKey: "floating") == nil || defaults.bool(forKey: "floating")
         makeWindow()
         makeStatusMenu()
@@ -160,7 +165,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refreshOpacityMenu()
 
         menu.addItem(.separator())
-        bestItem = NSMenuItem(title: "최고 점수: \(best)", action: nil, keyEquivalent: "")
+        bestTileItem = NSMenuItem(title: "역대 최고 블록: \(bestTile)", action: nil, keyEquivalent: "")
+        bestTileItem.isEnabled = false
+        menu.addItem(bestTileItem)
+        currentTileItem = NSMenuItem(title: "현재 최대 블록: \(game.maxTile)", action: nil, keyEquivalent: "")
+        currentTileItem.isEnabled = false
+        menu.addItem(currentTileItem)
+        bestItem = NSMenuItem(title: "최고 누적 점수: \(best)", action: nil, keyEquivalent: "")
         bestItem.isEnabled = false
         menu.addItem(bestItem)
         let restart = NSMenuItem(title: "새 게임", action: #selector(newGame), keyEquivalent: "")
@@ -244,12 +255,14 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !game.isOver && game.score > 0 {
             let alert = NSAlert()
             alert.messageText = "새 게임을 시작할까요?"
-            alert.informativeText = "현재 게임은 초기화되며 최고 점수는 유지됩니다."
+            alert.informativeText = "현재 게임은 초기화되며 최고 블록과 최고 누적 점수는 유지됩니다."
             alert.addButton(withTitle: "새 게임")
             alert.addButton(withTitle: "취소")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
+        bestTile = max(bestTile, game.maxTile)
         game = Game.fresh()
+        bestTile = max(bestTile, game.maxTile)
         render()
         save()
     }
@@ -257,6 +270,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func move(_ direction: Direction) {
         guard game.move(direction) else { return }
         best = max(best, game.score)
+        bestTile = max(bestTile, game.maxTile)
         render()
         save()
     }
@@ -264,6 +278,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func save() {
         if let data = try? JSONEncoder().encode(game) { defaults.set(data, forKey: "game") }
         defaults.set(best, forKey: "best")
+        defaults.set(bestTile, forKey: "bestTile")
     }
 
     // Fit the complete decimal value, allowing for NSTextField's horizontal padding.
@@ -280,7 +295,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func render() {
         let suffix = game.isOver ? " · END" : game.reached2048 ? " · ✓" : ""
         scoreLabel.stringValue = "\(game.score)\(suffix)"
-        bestItem?.title = "최고 점수: \(best)"
+        bestItem?.title = "최고 누적 점수: \(best)"
+        bestTileItem?.title = "역대 최고 블록: \(bestTile)"
+        currentTileItem?.title = "현재 최대 블록: \(game.maxTile)"
 
         // One muted neutral palette: identify tiles by their numbers, not color.
         for (i, tile) in tiles.enumerated() {
