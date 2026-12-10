@@ -2,6 +2,8 @@ import AppKit
 import Carbon
 
 final class GameWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
     var onMove: ((Direction) -> Void)?
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown &&
@@ -37,10 +39,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: GameWindow!
     private var tiles: [NSTextField] = []
     private var scoreLabel: NSTextField!
-    private var bestLabel: NSTextField!
-    private var stateLabel: NSTextField!
-    private var opacityLabel: NSTextField!
-    private var opacitySlider: NSSlider!
+    private var bestItem: NSMenuItem!
+    private var opacityItem: NSMenuItem!
+    private var opacityOptions: [NSMenuItem] = []
+    private var opacity: Double = 0.55
     private var statusItem: NSStatusItem!
     private var hotKey: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
@@ -80,60 +82,56 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.contentView!.addSubview(view)
     }
 
+    private func gray(_ value: CGFloat) -> NSColor {
+        NSColor(srgbRed: value, green: value, blue: value, alpha: 1)
+    }
+
     private func makeWindow() {
-        window = GameWindow(contentRect: NSRect(x: 0, y: 0, width: 272, height: 365),
-                            styleMask: [.titled, .closable, .miniaturizable],
+        // 126 pt board, with just enough room for a quiet score footer.
+        window = GameWindow(contentRect: NSRect(x: 0, y: 0, width: 150, height: 157),
+                            styleMask: [.borderless],
                             backing: .buffered, defer: false)
         window.title = "2048"
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
+        window.hasShadow = false
+        window.backgroundColor = gray(0.10)
+        window.appearance = NSAppearance(named: .darkAqua)
         window.delegate = self
         window.level = floating ? .floating : .normal
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.onMove = { [weak self] in self?.move($0) }
         window.center()
-        window.setFrameAutosaveName("2048-main-window")
-
-        scoreLabel = label("", size: 14, bold: true)
-        bestLabel = label("", size: 14, bold: true)
-        bestLabel.alignment = .right
-        stateLabel = label("", size: 11)
-        stateLabel.textColor = .secondaryLabelColor
-        place(scoreLabel, 12, 337, 124, 20)
-        place(bestLabel, 136, 337, 124, 20)
-        place(stateLabel, 12, 316, 248, 16)
+        // Use a new autosave key so the old large window cannot be restored.
+        window.setFrameAutosaveName("2048-mini-window-v2")
+        if !window.setFrameUsingName("2048-mini-window-v2") {
+            window.center()
+        }
+        window.setContentSize(NSSize(width: 150, height: 157))
 
         for i in 0..<16 {
-            let tile = label("", size: 23, bold: true)
+            let tile = label("", size: 13, bold: false)
             tile.alignment = .center
             tile.maximumNumberOfLines = 1
             let box = NSView()
             box.wantsLayer = true
-            box.layer?.cornerRadius = 6
-            tile.frame = NSRect(x: 1, y: 15, width: 57, height: 29)
+            box.layer?.cornerRadius = 1
+            tile.frame = NSRect(x: 0, y: 7, width: 30, height: 16)
             box.addSubview(tile)
-            place(box, CGFloat(12 + (i % 4) * 63),
-                  CGFloat(64 + (3 - i / 4) * 63), 59, 59)
+            place(box, CGFloat(12 + (i % 4) * 32),
+                  CGFloat(19 + (3 - i / 4) * 32), 30, 30)
             tiles.append(tile)
         }
 
-        let savedOpacity = defaults.object(forKey: "opacity") == nil ? 0.65 : defaults.double(forKey: "opacity")
-        opacitySlider = NSSlider(value: min(1, max(0.15, savedOpacity)), minValue: 0.15,
-                                 maxValue: 1, target: self, action: #selector(changeOpacity))
-        opacitySlider.isContinuous = true
-        opacitySlider.setAccessibilityLabel("창 불투명도")
-        opacityLabel = label("", size: 11)
-        place(opacityLabel, 12, 35, 83, 17)
-        place(opacitySlider, 96, 33, 164, 21)
-        changeOpacity()
+        scoreLabel = label("", size: 9)
+        scoreLabel.alignment = .center
+        scoreLabel.font = .monospacedDigitSystemFont(ofSize: 9, weight: .regular)
+        scoreLabel.textColor = gray(0.48)
+        place(scoreLabel, 8, 4, 134, 12)
 
-        let newButton = NSButton(title: "새 게임", target: self, action: #selector(newGame))
-        newButton.bezelStyle = .rounded
-        place(newButton, 9, 5, 83, 26)
-        let hint = label("↑ ↓ ← → / WASD · ⌘2", size: 11)
-        hint.alignment = .right
-        hint.textColor = .secondaryLabelColor
-        place(hint, 91, 10, 169, 17)
+        let saved = defaults.object(forKey: "opacity") == nil ? 0.55 : defaults.double(forKey: "opacity")
+        opacity = min(1, max(0.15, saved))
+        window.alphaValue = CGFloat(opacity)
     }
 
     private func makeStatusMenu() {
@@ -147,9 +145,26 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         floatingItem.target = self
         floatingItem.state = floating ? .on : .off
         menu.addItem(floatingItem)
-        let resetOpacity = NSMenuItem(title: "불투명도 100%", action: #selector(restoreOpacity), keyEquivalent: "")
-        resetOpacity.target = self
-        menu.addItem(resetOpacity)
+        opacityItem = NSMenuItem(title: "불투명도", action: nil, keyEquivalent: "")
+        let opacityMenu = NSMenu()
+        for percent in stride(from: 15, through: 100, by: 5) {
+            let option = NSMenuItem(title: "\(percent)%", action: #selector(selectOpacity(_:)), keyEquivalent: "")
+            option.target = self
+            option.tag = percent
+            opacityMenu.addItem(option)
+            opacityOptions.append(option)
+        }
+        opacityItem.submenu = opacityMenu
+        menu.addItem(opacityItem)
+        refreshOpacityMenu()
+
+        menu.addItem(.separator())
+        bestItem = NSMenuItem(title: "최고 점수: \(best)", action: nil, keyEquivalent: "")
+        bestItem.isEnabled = false
+        menu.addItem(bestItem)
+        let restart = NSMenuItem(title: "새 게임", action: #selector(newGame), keyEquivalent: "")
+        restart.target = self
+        menu.addItem(restart)
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "종료", action: #selector(quitApp), keyEquivalent: "q")
         quit.target = self
@@ -185,16 +200,19 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         defaults.set(floating, forKey: "floating")
     }
 
-    @objc private func restoreOpacity() {
-        opacitySlider.doubleValue = 1
-        changeOpacity()
+    @objc private func selectOpacity(_ sender: NSMenuItem) {
+        opacity = Double(sender.tag) / 100
+        window.alphaValue = CGFloat(opacity)
+        defaults.set(opacity, forKey: "opacity")
+        refreshOpacityMenu()
     }
 
-    @objc private func changeOpacity() {
-        let opacity = opacitySlider.doubleValue
-        window.alphaValue = CGFloat(opacity)
-        opacityLabel.stringValue = "불투명도 \(Int((opacity * 100).rounded()))%"
-        defaults.set(opacity, forKey: "opacity")
+    private func refreshOpacityMenu() {
+        let percent = Int((opacity * 100).rounded())
+        opacityItem.title = "불투명도 (\(percent)%)"
+        for item in opacityOptions {
+            item.state = item.tag == percent ? .on : .off
+        }
     }
 
     private func showWindow() {
@@ -248,25 +266,22 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func render() {
-        scoreLabel.stringValue = "점수 \(game.score)"
-        bestLabel.stringValue = "최고 \(best)"
-        if game.isOver { stateLabel.stringValue = "게임 오버 · 새 게임을 시작하세요" }
-        else if game.reached2048 { stateLabel.stringValue = "2048 달성! 계속 플레이할 수 있어요" }
-        else { stateLabel.stringValue = "같은 숫자를 합쳐 2048을 만드세요" }
+        let suffix = game.isOver ? " · END" : game.reached2048 ? " · ✓" : ""
+        scoreLabel.stringValue = "\(game.score)\(suffix)"
+        bestItem?.title = "최고 점수: \(best)"
 
-        let palette: [Int: UInt32] = [0: 0xCDC1B4, 2: 0xEEE4DA, 4: 0xEDE0C8,
-            8: 0xF2B179, 16: 0xF59563, 32: 0xF67C5F, 64: 0xF65E3B,
-            128: 0xEDCF72, 256: 0xEDCC61, 512: 0xEDC850, 1024: 0xEDC53F, 2048: 0xEDC22E]
+        // One muted neutral palette: identify tiles by their numbers, not color.
         for (i, tile) in tiles.enumerated() {
             let value = game.cells[i]
-            let rgb = palette[value] ?? 0x3C3A32
-            let color = NSColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255,
-                                green: CGFloat((rgb >> 8) & 255) / 255,
-                                blue: CGFloat(rgb & 255) / 255, alpha: 1)
-            tile.superview?.layer?.backgroundColor = color.cgColor
+            let rank = value > 0 ? Int.bitWidth - 1 - value.leadingZeroBitCount : 0
+            let shade: CGFloat = value == 0 ? 0.13 : 0.17 + CGFloat(min(rank, 11)) * 0.008
+            tile.superview?.layer?.backgroundColor = gray(shade).cgColor
             tile.stringValue = value == 0 ? "" : String(value)
-            tile.textColor = value <= 4 ? NSColor(srgbRed: 0.27, green: 0.24, blue: 0.21, alpha: 1) : .white
-            tile.font = .monospacedDigitSystemFont(ofSize: value >= 10000 ? 14 : value >= 1000 ? 18 : 23, weight: .bold)
+            tile.textColor = gray(0.68)
+            tile.font = .monospacedDigitSystemFont(
+                ofSize: value >= 10000 ? 8 : value >= 1000 ? 10 : 13,
+                weight: .medium)
+            tile.setAccessibilityLabel(value == 0 ? "빈 칸" : "\(value)")
         }
     }
 
